@@ -1,0 +1,161 @@
+name: Publish release binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      test:
+        description: 'Testing the release workflow'
+        required: true
+        default: 'true'
+
+permissions:
+  contents: write
+
+env:
+  SOURCE_REPO: str4d/age-plugin-yubikey
+  SOURCE_BRANCH: mlkem768p256tag
+  # Pin to a specific commit on the mlkem768p256tag branch for reproducible builds.
+  # Update this SHA when you want to cut a new release against a newer commit.
+  SOURCE_SHA: f825555fff3ec21f58233b366ea6017ca4938ede
+  RUST_TOOLCHAIN: '1.87.0'
+
+jobs:
+  build:
+    name: Build for ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        name:
+          - linux
+          - macos-arm64
+          - macos-x86_64
+          - windows
+        include:
+          - name: linux
+            os: ubuntu-22.04
+            build_deps: libpcsclite-dev
+            archive_name: age-plugin-yubikey-pq.tar.gz
+            asset_suffix: x86_64-linux.tar.gz
+
+          - name: windows
+            os: windows-latest
+            archive_name: age-plugin-yubikey-pq.zip
+            asset_suffix: x86_64-windows.zip
+
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            build_flags: --target aarch64-apple-darwin
+            archive_name: age-plugin-yubikey-pq.tar.gz
+            asset_suffix: arm64-darwin.tar.gz
+
+          - name: macos-x86_64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            build_flags: --target x86_64-apple-darwin
+            archive_name: age-plugin-yubikey-pq.tar.gz
+            asset_suffix: x86_64-darwin.tar.gz
+
+    steps:
+      - name: Checkout source repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 1
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Add Rust target
+        run: rustup target add ${{ matrix.target }}
+        if: matrix.target != ''
+
+      - name: Install Linux build dependencies
+        run: sudo apt-get install -y ${{ matrix.build_deps }}
+        if: matrix.build_deps != ''
+
+      - name: Build
+        run: cargo build --release --locked ${{ matrix.build_flags }}
+
+      - name: Create archive
+        run: |
+          mkdir -p release/age-plugin-yubikey-pq
+          cp target/${{ matrix.target }}/release/age-plugin-yubikey release/age-plugin-yubikey-pq/
+          tar czf ${{ matrix.archive_name }} -C release/ age-plugin-yubikey-pq/
+        if: matrix.name != 'windows'
+
+      - name: Create archive [Windows]
+        run: |
+          mkdir -p release/age-plugin-yubikey-pq
+          cp target/release/age-plugin-yubikey.exe release/age-plugin-yubikey-pq/
+          cd release/
+          7z.exe a ../${{ matrix.archive_name }} age-plugin-yubikey-pq/
+        shell: bash
+        if: matrix.name == 'windows'
+
+      - name: Upload archive to release
+        uses: svenstaro/upload-release-action@2.9.0
+        with:
+          file: ${{ matrix.archive_name }}
+          asset_name: age-plugin-yubikey-pq-$tag-${{ matrix.asset_suffix }}
+          prerelease: true
+        if: github.event.inputs.test != 'true'
+
+  deb:
+    name: Debian package for Linux
+    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        name: [linux]
+        include:
+          - name: linux
+            target: x86_64-unknown-linux-gnu
+            build_deps: libpcsclite-dev
+
+    steps:
+      - name: Checkout source repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 1
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Add Rust target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Install cargo-deb
+        uses: baptiste0928/cargo-install@v3
+        with:
+          crate: cargo-deb
+          version: "^2.0"
+
+      - name: Install build dependencies
+        run: sudo apt-get install -y ${{ matrix.build_deps }}
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Generate manpages
+        run: cargo run --example generate-docs
+
+      - name: Build Debian package
+        run: cargo deb --package age-plugin-yubikey --no-build --target ${{ matrix.target }}
+
+      - name: Upload Debian package to release
+        uses: svenstaro/upload-release-action@2.9.0
+        with:
+          file: target/${{ matrix.target }}/debian/*.deb
+          file_glob: true
+          prerelease: true
+        if: github.event.inputs.test != 'true'
