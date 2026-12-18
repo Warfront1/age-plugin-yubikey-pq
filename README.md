@@ -3,8 +3,6 @@
 Documentation for the post-quantum `mlkem768p256tag` (ML-KEM-768 + P-256)
 identity in [age-plugin-yubikey](https://github.com/str4d/age-plugin-yubikey).
 
-This is **not** an official str4d project.
-
 ## Why this exists
 
 The `mlkem768p256tag` identity type adds post-quantum hybrid encryption to
