@@ -4,8 +4,7 @@
 > This security analysis has not been independently verified. If you find errors or inaccuracies, please open an issue.
 
 This document explains the security properties of the `mlkem768p256tag`
-post-quantum hybrid identity used by [age-plugin-yubikey](https://github.com/str4d/age-plugin-yubikey)
-([PR #215](https://github.com/str4d/age-plugin-yubikey/pull/215)).
+post-quantum hybrid identity used by [age-plugin-yubikey](https://github.com/str4d/age-plugin-yubikey).
 
 ---
 
@@ -15,7 +14,7 @@ The `mlkem768p256tag` identity combines two key encapsulation mechanisms:
 
 | Leg | Algorithm | Stored on YubiKey | Hardware-protected |
 |-----|-----------|-------------------|-------------------|
-| Post-quantum | ML-KEM-768 | Yes — seed in certificate extension | No — extractable without authentication |
+| Post-quantum | ML-KEM-768 | Yes — seed in a PIV data object | Extractable; encrypted unless PIN policy is `never` |
 | Classical | P-256 ECDH | Yes — PIV slot | Yes — cannot be exported |
 
 The combined shared secret is:
@@ -31,9 +30,9 @@ Where:
 - `ek_t` — P-256 static public key (from certificate SPKI)
 - `"MLKEM768-P256"` — 13-byte ASCII domain separation label
 
-This `ss` is the Key Encapsulation Mechanism (KEM) shared secret. The actual encryption key is derived from `ss` via Hybrid Public Key Encryption (HPKE) with `info = "age-encryption.org/mlkem768p256tag"` before encrypting the file key.
+This `ss` is the Key Encapsulation Mechanism (KEM) shared secret. The actual encryption key is derived from `ss` via Hybrid Public Key Encryption (HPKE) with `info = "age-encryption.org/mlkem768p256tagv2"` before encrypting the file key.
 
-**The hybrid construction is secure as long as at least one leg remains unbroken.**
+**The hybrid construction is designed to remain secure as long as at least one leg remains unbroken.**
 Even if ML-KEM-768 is broken, the P-256 leg protects the shared secret. Even if
 P-256 is broken by a quantum computer, the ML-KEM-768 leg protects it.
 
@@ -46,26 +45,22 @@ When you provision an `mlkem768p256tag` identity via `--generate --type tagpq`:
 | Component | Location | Size | Access |
 |-----------|----------|------|--------|
 | P-256 private key | PIV slot (e.g. R1) | 32 bytes | Hardware-protected, cannot be exported |
-| X.509 certificate | PIV slot (same) | ~1.3 KB | Accessible without authentication via `ykman piv certificates export` |
-| ML-KEM-768 seed (64 bytes) | Certificate critical extension (OID `1.3.6.1.4.1.64829.1.1`) | 64 bytes | Accessible without authentication (embedded in certificate) |
+| Unsigned X.509 certificate | PIV slot (same) | Varies | Public P-256 key and ML-KEM-768 public key (OID `1.3.6.1.4.1.64829.3.1`) |
+| ML-KEM-768 seed | Slot-associated PIV data object | 64 bytes | Encrypted unless PIN policy is `never` |
 
 ---
 
-## ML-KEM Seed is Accessible Without Authentication — By Design
+## ML-KEM Seed Storage
 
-The 64-byte ML-KEM seed is stored inside the X.509 certificate as a critical
-extension. Anyone with physical access to the YubiKey can extract it:
+With PIN policy `once` or `always`, the plugin encrypts the 64-byte ML-KEM
+seed with a PIN-protected sealing key. With `never`, the seed is stored in
+plaintext. The PIV touch policy protects the P-256 operation when enabled;
+**touch does not protect the seed**.
 
-```bash
-ykman piv certificates export 82 cert.pem
-openssl x509 -in cert.pem -noout -text | grep -A2 "1.3.6.1.4.1.64829"
-```
-
-**This is intentional.** The ML-KEM seed is a derivation input, not a decryption
-key by itself. With the seed, an attacker can derive the ML-KEM-768
-decapsulation key (`dk_pq`), breaking the ML-KEM-768 leg. But they still need
-the P-256 private key (`dk_p`) to compute the P-256 ECDH shared secret — and
-that key never leaves the YubiKey hardware.
+The plugin derives the ML-KEM-768 decapsulation key on the host. Anyone who
+obtains the seed can also derive that key (`dk_pq`), breaking the ML-KEM-768
+leg. But they still need the P-256 ECDH shared secret — and the P-256 private
+key (`dk_p`) never leaves the YubiKey hardware.
 
 ---
 
@@ -75,9 +70,9 @@ that key never leaves the YubiKey hardware.
 |-----------|--------------------|------------------|-------------|
 | P-256 private key (`dk_p`) | ECDLP assumption | **Broken by Shor's** | YubiKey hardware (never leaves device) |
 | P-256 public key (`ek_t`) | Public | Shor's recovers `dk_p` from `ek_t` | Certificate SPKI |
-| ML-KEM-768 seed (`seed_pq`) | One-way derivation | — | Certificate extension (public) |
+| ML-KEM-768 seed (`seed_pq`) | Secret; extractable | Must remain secret | PIV data object |
 | ML-KEM-768 decapsulation key (`dk_pq`) | Module-LWE | **Post-quantum secure** | Derived in RAM from seed |
-| Combined shared secret | Both legs must fail | **Secure**: ML-KEM leg is PQ-secure | Not stored |
+| Combined shared secret | Both legs must fail | Depends on the ML-KEM leg remaining secure | Not stored |
 
 ### Why the hybrid remains secure against a quantum adversary
 
@@ -87,14 +82,13 @@ a massive quantum computation. Crucially:
 
 1. **Breaking the P-256 leg alone is insufficient.** An attacker who recovers
    `dk_p` from `ek_t` using Shor's can compute `ss_t` (the ephemeral public key
-   `ct_t` is in the encrypted file header). But they still cannot compute `ss_pq`,
-   which requires breaking ML-KEM-768 — a post-quantum secure construction.
+   `ct_t` is in the encrypted file header). But they still cannot compute `ss_pq`
+   if ML-KEM-768 remains secure and its seed and private key remain secret.
 
 2. **Breaking the ML-KEM leg alone is insufficient.** An attacker who extracts
-   the ML-KEM seed from the certificate and derives `dk_pq` can compute `ss_pq`,
+   the ML-KEM seed and derives `dk_pq` can compute `ss_pq`,
    but they cannot compute `ss_t` without the P-256 private key (`dk_p`), which
    never leaves the YubiKey hardware.
 
-3. **Both legs must be broken simultaneously** to recover the combined shared
-   secret. The ML-KEM-768 leg is post-quantum secure by design (Module-LWE).
-
+3. **Both legs must be compromised**, but not at the same time. An attacker
+   who copies the seed today could decrypt recorded files if they later break P-256.
