@@ -14,10 +14,6 @@ age-plugin-yubikey by combining:
 The hybrid construction is designed to protect files encrypted to
 `age1tagpq1...` recipients if **either** leg remains unbroken.
 
-This recipient type is natively supported by
-[`age` v1.4.0+](https://github.com/FiloSottile/age) — no custom `age` binary
-required for encryption.
-
 ## Compatibility
 
 | Component | Requirement |
