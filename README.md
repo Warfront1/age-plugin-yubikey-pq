@@ -88,12 +88,6 @@ age-plugin-yubikey --list
 - [Security Model](docs/SECURITY.md) — hybrid construction, seed storage,
   quantum threat analysis
 
-## How Releases are Built
-
-This repo does **not** contain the `age-plugin-yubikey` source code. Instead, the
-release workflow clones [str4d/age-plugin-yubikey](https://github.com/str4d/age-plugin-yubikey)
-at a pinned commit SHA, then builds release binaries for Linux, macOS, and Windows.
-
 ## CLI Reference
 
 | Command | Description |
@@ -123,5 +117,5 @@ The `mlkem768p256tag` identity uses:
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT License](LICENSE-MIT) at your option.
 
-The `age-plugin-yubikey` software built by this repo's release workflow is
-copyright Jack Grigg and licensed under the same terms.
+The `age-plugin-yubikey` software is copyright Jack Grigg and licensed under
+the same terms.
