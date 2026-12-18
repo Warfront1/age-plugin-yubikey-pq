@@ -1,12 +1,9 @@
 # age-plugin-yubikey-pq
 
-Pre-built binaries and documentation for the post-quantum `mlkem768p256tag`
-(ML-KEM-768 + P-256) build of
-[age-plugin-yubikey](https://github.com/str4d/age-plugin-yubikey), based on
-[str4d's PR #215](https://github.com/str4d/age-plugin-yubikey/pull/215).
+Documentation for the post-quantum `mlkem768p256tag` (ML-KEM-768 + P-256)
+identity in [age-plugin-yubikey](https://github.com/str4d/age-plugin-yubikey).
 
-This is **not** an official str4d project. It provides release automation and
-documentation while PR #215 is pending merge.
+This is **not** an official str4d project.
 
 ## Why this exists
 
@@ -16,57 +13,55 @@ age-plugin-yubikey by combining:
 - **ML-KEM-768** — the NIST post-quantum key encapsulation mechanism (formerly Kyber)
 - **P-256 (secp256r1)** — classical ECDH on a widely supported curve
 
-The hybrid construction means security holds if **either** leg remains unbroken.
-Files encrypted with `age1tagpq1...` recipients are protected against both
-classical and quantum attacks.
+The hybrid construction is designed to protect files encrypted to
+`age1tagpq1...` recipients if **either** leg remains unbroken.
 
-This approach (PR #215) is C2SP-standardized and natively supported by
-[`age` v1.3.0+](https://github.com/FiloSottile/age) — no custom `age` binary
+This recipient type is natively supported by
+[`age` v1.4.0+](https://github.com/FiloSottile/age) — no custom `age` binary
 required for encryption.
 
 ## Compatibility
 
 | Component | Requirement |
 |-----------|-------------|
-| `age` client | **v1.3.0+** (natively supports `age1tagpq1...`) |
-| `age-plugin-yubikey` | Build from [PR #215 branch](https://github.com/str4d/age-plugin-yubikey/tree/mlkem768p256tag) or download from this repo's Releases |
-| YubiKey | YubiKey 4 series or later (P-256 PIV support required) |
-| OS | Linux, macOS, or Windows with `pcscd` running |
+| `age` client | **v1.4.0+** (writes `mlkem768p256tagv2` stanzas for `age1tagpq1...`) |
+| `age-plugin-yubikey` | **v0.6.0+** from the [upstream releases](https://github.com/str4d/age-plugin-yubikey/releases) |
+| YubiKey | YubiKey 4 or 5 series (P-256 PIV support required) |
+| OS | Linux, macOS, or Windows (`pcscd` required on Linux) |
 
 ### Installing age
 
-Download `age` v1.3.0+ from [FiloSottile/age releases](https://github.com/FiloSottile/age/releases).
+Download `age` v1.4.0+ from [FiloSottile/age releases](https://github.com/FiloSottile/age/releases).
 Note: the `age` package in some Linux distributions (e.g. Debian/Ubuntu apt) may
-ship an older version that does **not** support `age1tagpq1...` recipients. Verify
-with `age --version`.
+ship an older version. Verify with `age --version`.
 
 ## Install
 
 Download the latest binary for your platform from the
-[Releases page](https://github.com/warfront1/age-plugin-yubikey-pq/releases),
+[upstream Releases page](https://github.com/str4d/age-plugin-yubikey/releases),
 then:
 
 ```bash
 # Linux / macOS
-tar xzf age-plugin-yubikey-pq-*.tar.gz
-sudo cp age-plugin-yubikey-pq/age-plugin-yubikey /usr/local/bin/
+tar xzf age-plugin-yubikey-v*.tar.gz
+sudo cp age-plugin-yubikey/age-plugin-yubikey /usr/local/bin/
 
 # Or add to PATH for the current session
 export PATH="$PATH:/path/to/age-plugin-yubikey"
 ```
 
-Make sure `age` v1.3.0+ is also installed and on your `PATH`.
+Make sure `age` v1.4.0+ is also installed and on your `PATH`.
 
 ## Quick Start
 
 ### Generate a post-quantum identity
 
 ```bash
-age-plugin-yubikey --generate --type tagpq
+age-plugin-yubikey --generate --type tagpq > identity.txt
 ```
 
-This generates an `mlkem768p256tag` hybrid identity on your YubiKey. Save the
-output — the `AGE-PLUGIN-YUBIKEY-...` stub is for decryption, and the
+This generates an `mlkem768p256tag` hybrid identity on your YubiKey. In
+`identity.txt`, the `AGE-PLUGIN-YUBIKEY-...` stub is for decryption, and the
 `age1tagpq1...` string is for encryption.
 
 ### Encrypt
@@ -78,7 +73,7 @@ age -r "age1tagpq1..." -e -o secret.txt.age secret.txt
 ### Decrypt
 
 ```bash
-age -d -i identity.txt -o secret.txt secret.txt.age
+age -d -i identity.txt -o decrypted.txt secret.txt.age
 ```
 
 ### List identities
@@ -93,16 +88,6 @@ age-plugin-yubikey --list
 - [Security Model](docs/SECURITY.md) — hybrid construction, seed storage,
   quantum threat analysis
 
-## How Releases are Built
-
-This repo does **not** contain the `age-plugin-yubikey` source code. Instead, the
-release workflow clones [str4d/age-plugin-yubikey](https://github.com/str4d/age-plugin-yubikey)
-at the `mlkem768p256tag` branch at a pinned commit SHA, then builds release
-binaries for Linux, macOS, and Windows.
-
-To build a new release against a different commit, update the `SOURCE_SHA`
-variable in `.github/workflows/release.yml` and push a new tag.
-
 ## CLI Reference
 
 | Command | Description |
@@ -112,26 +97,26 @@ variable in `.github/workflows/release.yml` and push a new tag.
 | `age-plugin-yubikey --generate --type tag` | Generate P-256-only identity (non-hybrid) |
 | `age-plugin-yubikey --generate --type tagpq --slot N` | Generate on specific PIV slot (1–20) |
 | `age-plugin-yubikey --generate --type tagpq --serial N` | Generate on specific YubiKey |
-| `age-plugin-yubikey --list` | List all age recipients on connected YubiKeys |
-| `age-plugin-yubikey --identity` | List all age identity stubs |
-| `age-plugin-yubikey --list-all` | List all PIV keys (including non-age) |
+| `age-plugin-yubikey --list` | List recipients for this plugin's age identities |
+| `age-plugin-yubikey --identity` | List identity stubs for this plugin's age identities |
+| `age-plugin-yubikey --list-all` | List recipients for all age-compatible PIV keys |
 
 ## Background
 
-This repo tracks the `mlkem768p256tag` approach from
-[PR #215](https://github.com/str4d/age-plugin-yubikey/pull/215), which uses:
+The `mlkem768p256tag` identity uses:
 
 - **ML-KEM-768 + P-256** hybrid KEM (KEM ID `0x0050`, label `"MLKEM768-P256"`)
-- **Certificate-extension seed storage** — the 64-byte ML-KEM seed is embedded
-  in the X.509 certificate as a critical extension (OID `1.3.6.1.4.1.64829.1.1`)
+- **PIV data object** — each hybrid slot's 64-byte ML-KEM seed is stored
+  separately from the P-256 private key and certificate, and sealed unless
+  the PIN policy is `never`
 - **P-256 key generated on-device** — the private key never leaves the YubiKey
 - **C2SP-standardized** — `age1tagpq1...` recipient prefix is natively supported
-  in age v1.3.0+
+  in age v1.4.0+
 
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT License](LICENSE-MIT) at your option.
 
-The `age-plugin-yubikey` software built by this repo's release workflow is
-copyright Jack Grigg and licensed under the same terms.
+The `age-plugin-yubikey` software is copyright Jack Grigg and licensed under
+the same terms.
