@@ -14,7 +14,7 @@ The `mlkem768p256tag` identity combines two key encapsulation mechanisms:
 
 | Leg | Algorithm | Stored on YubiKey | Hardware-protected |
 |-----|-----------|-------------------|-------------------|
-| Post-quantum | ML-KEM-768 | Yes — seed in a PIV data object | Extractable; encrypted unless PIN policy is `never` |
+| Post-quantum | ML-KEM-768 | Yes — seed in a slot-associated PIV data object | Seed extractable; sealed unless PIN policy is `never` |
 | Classical | P-256 ECDH | Yes — PIV slot | Yes — cannot be exported |
 
 The combined shared secret is:
@@ -27,7 +27,7 @@ Where:
 - `ss_pq` — ML-KEM-768 shared secret (post-quantum leg)
 - `ss_t` — P-256 ECDH shared secret (classical leg, computed on YubiKey)
 - `ct_t` — P-256 ephemeral public key (65 bytes, uncompressed)
-- `ek_t` — P-256 static public key (from certificate SPKI)
+- `ek_t` — P-256 static public key, from the certificate's SubjectPublicKeyInfo (SPKI)
 - `"MLKEM768-P256"` — 13-byte ASCII domain separation label
 
 This `ss` is the Key Encapsulation Mechanism (KEM) shared secret. The actual encryption key is derived from `ss` via Hybrid Public Key Encryption (HPKE) with `info = "age-encryption.org/mlkem768p256tagv2"` before encrypting the file key.
@@ -44,18 +44,59 @@ When you provision an `mlkem768p256tag` identity via `--generate --type tagpq`:
 
 | Component | Location | Size | Access |
 |-----------|----------|------|--------|
-| P-256 private key | PIV slot (e.g. R1) | 32 bytes | Hardware-protected, cannot be exported |
-| Unsigned X.509 certificate | PIV slot (same) | Varies | Public P-256 key and ML-KEM-768 public key (OID `1.3.6.1.4.1.64829.3.1`) |
-| ML-KEM-768 seed | Slot-associated PIV data object | 64 bytes | Encrypted unless PIN policy is `never` |
+| P-256 private key | Retired PIV key slot (e.g. R1) | 32 bytes | Generated on-device; cannot be exported |
+| Unsigned X.509 certificate | Certificate object for the same slot | Varies | Public P-256 key in SubjectPublicKeyInfo (SPKI); ML-KEM-768 public key in a critical extension (OID `1.3.6.1.4.1.64829.3.1`) |
+| ML-KEM-768 seed | Separate slot-associated PIV data object (R1: `0x5FA182`) | 64 bytes | AES-256-GCM sealed unless PIN policy is `never` |
+| Sealing key | Cardholder Iris Images PIV data object (`0x5FC121`) | 32 bytes | Token-wide; PIN-read-protected; not touch-gated |
+
+The PIV data object containing the slot's ML-KEM seed is associated with the
+slot's P-256 public key: its binding field is the SHA-256 hash of that key's
+SubjectPublicKeyInfo (SPKI), and AES-GCM authenticates the entry against that
+binding, the data object ID, and the entry name. This does not encrypt the seed
+with the P-256 key; when sealed, the seed is encrypted with the shared Iris
+sealing key. The data object is separate from the private-key slot and
+certificate. Each hybrid slot has its own P-256 key and ML-KEM seed.
+
+<details>
+<summary>Example object layout for R1</summary>
+
+```text
+R1 private-key slot (0x82)
+└── P-256 private key (generated on-device, non-exportable)
+
+R1 certificate object (0x5FC10D)
+└── Unsigned X.509 certificate
+    ├── P-256 public key (SubjectPublicKeyInfo)
+    └── ML-KEM-768 public key (critical extension)
+
+R1 slot-data object (0x5FA182)
+└── ML-KEM seed (AES-256-GCM sealed unless PIN policy is never)
+
+Iris object (0x5FC121, shared by all hybrid identities)
+└── E1/C1: 32-byte sealing key (PIN-read-protected, not touch-gated)
+```
+
+Other retired slots follow the same pattern with their own key, certificate,
+and slot-data objects.
+
+</details>
 
 ---
 
 ## ML-KEM Seed Storage
 
-With PIN policy `once` or `always`, the plugin encrypts the 64-byte ML-KEM
-seed with a PIN-protected sealing key. With `never`, the seed is stored in
-plaintext. The PIV touch policy protects the P-256 operation when enabled;
-**touch does not protect the seed**.
+With PIN policy `once` or `always`, the plugin encrypts each slot's 64-byte
+ML-KEM seed with AES-256-GCM using the token's sealing key. The key is stored
+in the PIN-protected Cardholder Iris Images object (`0x5FC121`) under `E1/C1`
+and can be read only after PIN verification. With `never`, the seed is stored
+in plaintext.
+
+For a hybrid decryption, the plugin verifies the PIN, performs the P-256
+private-key operation, and then reads the sealing key. The resulting ML-KEM
+decapsulation key is cached for the connection. With `once`, one verification
+can cover the PIV session; with `always`, each P-256 operation must be
+immediately preceded by verification. The PIV touch policy applies only to the
+P-256 operation; it does not gate the Iris read or protect the seed.
 
 The plugin derives the ML-KEM-768 decapsulation key on the host. Anyone who
 obtains the seed can also derive that key (`dk_pq`), breaking the ML-KEM-768
@@ -69,7 +110,7 @@ key (`dk_p`) never leaves the YubiKey hardware.
 | Component | Classical Security | Quantum Security | Stored Where |
 |-----------|--------------------|------------------|-------------|
 | P-256 private key (`dk_p`) | ECDLP assumption | **Broken by Shor's** | YubiKey hardware (never leaves device) |
-| P-256 public key (`ek_t`) | Public | Shor's recovers `dk_p` from `ek_t` | Certificate SPKI |
+| P-256 public key (`ek_t`) | Public | Shor's recovers `dk_p` from `ek_t` | Certificate SubjectPublicKeyInfo (SPKI) |
 | ML-KEM-768 seed (`seed_pq`) | Secret; extractable | Must remain secret | PIV data object |
 | ML-KEM-768 decapsulation key (`dk_pq`) | Module-LWE | **Post-quantum secure** | Derived in RAM from seed |
 | Combined shared secret | Both legs must fail | Depends on the ML-KEM leg remaining secure | Not stored |

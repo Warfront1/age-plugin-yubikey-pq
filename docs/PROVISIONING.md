@@ -129,8 +129,11 @@ openssl x509 -in cert_export.pem -noout -text | grep -F "1.3.6.1.4.1.64829.3.1"
 openssl x509 -in cert_export.pem -noout -subject
 ```
 
-The unsigned certificate contains both public keys. The ML-KEM seed is stored
-in a slot-associated PIV data object.
+The unsigned certificate contains the P-256 public key and the ML-KEM-768
+public key extension, but no private key material. The P-256 private key stays
+in the PIV slot. The ML-KEM seed is stored separately in a slot-associated PIV
+data object bound to that P-256 public key, not in the certificate. See the
+[Security Model](SECURITY.md#ml-kem-seed-storage) for how it is protected.
 
 ---
 

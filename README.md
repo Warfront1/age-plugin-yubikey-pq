@@ -106,8 +106,9 @@ age-plugin-yubikey --list
 The `mlkem768p256tag` identity uses:
 
 - **ML-KEM-768 + P-256** hybrid KEM (KEM ID `0x0050`, label `"MLKEM768-P256"`)
-- **PIV data object** — the 64-byte ML-KEM seed is stored separately from the
-  certificate and encrypted unless the PIN policy is `never`
+- **PIV data object** — each hybrid slot's 64-byte ML-KEM seed is stored
+  separately from the P-256 private key and certificate, and sealed unless
+  the PIN policy is `never`
 - **P-256 key generated on-device** — the private key never leaves the YubiKey
 - **C2SP-standardized** — `age1tagpq1...` recipient prefix is natively supported
   in age v1.4.0+
